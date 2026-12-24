@@ -17,3 +17,16 @@
 
 规则: 一个 issue 一个负责人一个分支一个 PR; 共享接口先定 spec 再并行;
 每个 PR 说明改了什么、怎么试玩; 合并需测试通过并经仓库所有者确认。
+
+## 开发
+
+```
+npm install
+npm run dev        # 本地开发
+npm run typecheck  # 类型检查
+npm test           # 单元测试 (逻辑层, 不依赖 Phaser/DOM)
+npm run build      # 构建到 dist/
+```
+
+项目结构: `src/config/tuning.ts` (唯一调参来源)、`src/game/*` (纯逻辑)、
+`src/scenes/*` (Phaser 渲染与输入)、`src/storage/best.ts` (本地最佳分)。
