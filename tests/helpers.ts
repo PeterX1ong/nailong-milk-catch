@@ -4,7 +4,7 @@ import { createInitialState } from '../src/game/rules'
 import type { Events, Input, Kind, Round, Stage, State } from '../src/game/types'
 
 /** u 区间内的代表值 */
-export const U: Record<Kind, number> = { milk: 0, gold: 0.65, star: 0.72, pepper: 0.8, clock: 0.95 }
+export const U: Record<Kind, number> = { milk: 0, gold: 0.65, star: 0.7, pepper: 0.8, clock: 0.95 }
 /** x = 20 + 320v 对应的精确 v (二进制可精确表示) */
 export const V = { x20: 0, x100: 0.25, x180: 0.5, x260: 0.75, x340: 1 - 2 ** -20 }
 

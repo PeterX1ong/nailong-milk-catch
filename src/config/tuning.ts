@@ -32,7 +32,7 @@ export const TUNING: Tuning = Object.freeze({
   width: 360,
   height: 640,
   catchY: 560,
-  catchHalfWidth: 40,
+  catchHalfWidth: 36,
   spawnMargin: 20,
   keyboardSpeed: 420,
 
@@ -43,22 +43,36 @@ export const TUNING: Tuning = Object.freeze({
   sleepMs: 2000,
   comboStep: 10,
   feverMs: 5000,
-  feverMultiplier: 2,
-  feverIntervalFactor: 0.62,
+  feverMultiplier: 3,
+  feverIntervalFactor: 0.5,
 
   drops: Object.freeze([
-    d('milk', 62, 10, 1),
+    d('milk', 60, 10, 1),
     d('gold', 7, 30, 2),
-    d('star', 6, 0, 0),
-    d('pepper', 15, 0, 0),
-    d('clock', 10, 0, 0),
+    d('star', 5, 0, 0),
+    d('pepper', 17, 0, 0),
+    d('clock', 11, 0, 0),
   ]),
-  stages: Object.freeze([s(0, 900, 320), s(15, 790, 380), s(30, 680, 450), s(45, 570, 520)]),
+  stages: Object.freeze([s(0, 700, 350), s(15, 610, 420), s(30, 520, 490), s(45, 440, 570)]),
 })
 
 /** 纯表现层常量 (颜色/字号/动画), 不影响玩法数值 */
 export const UI = Object.freeze({
-  skyColor: 0xbfe6ff,
+  /** 按难度档位切换的天空渐变 [顶, 底]: 清晨蓝 → 正午亮蓝 → 黄昏橙粉 → 暮色紫蓝 */
+  skyStages: [
+    [0x9fd8ff, 0xe3f5ff],
+    [0x3f9bf5, 0xa6dcff],
+    [0xf2786a, 0xffcfae],
+    [0x3d3585, 0x9a8fe0],
+  ] as ReadonlyArray<readonly [number, number]>,
+  /** 狂热暖色渐变 [顶, 底] 与混合强度 */
+  feverSky: [0xff8a3c, 0xffe27a] as readonly [number, number],
+  feverSkyMix: 0.75,
+  skyBlendPerSec: 1.2, // 档位切换渐变速度 (档位/秒)
+  feverBlendPerSec: 4,
+  sleepBlendPerSec: 5,
+  sleepDim: 0.38,
+  cloudDriftPxPerSec: 6,
   creamColor: 0xfff3b0,
   dragonColor: 0xffd93d,
   dragonShade: 0xf4b400,

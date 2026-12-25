@@ -5,7 +5,8 @@ import { createRound } from '../game/round'
 import { createInitialState } from '../game/rules'
 import type { Events, Input, Kind, Round, State } from '../game/types'
 import { readBest, saveBest } from '../storage/best'
-import { drawBackground, drawDragon, drawDrop, drawHeart } from './draw'
+import { drawBackground, drawDragon, drawDrop, drawFeverGlow, drawHeart, drawSleepDim } from './draw'
+import { isMuted, sfx, toggleMuted, unlock } from './sfx'
 
 type Mode = 'menu' | 'playing' | 'result'
 type Txt = Phaser.GameObjects.Text
@@ -26,6 +27,12 @@ export class GameScene extends Phaser.Scene {
   private feverText!: Txt
   private sleepText!: Txt
   private overlay: Phaser.GameObjects.Container | null = null
+  private muteGfx!: Phaser.GameObjects.Graphics
+
+  // 表现层平滑量 (不进入逻辑层)
+  private skyPos = 0
+  private feverAmt = 0
+  private sleepAmt = 0
 
   // 输入
   private dragId: number | null = null
@@ -51,7 +58,16 @@ export class GameScene extends Phaser.Scene {
     this.comboText = this.text(TUNING.width / 2, 46, '', 18, 'center')
     this.feverText = this.text(TUNING.width / 2, 76, '', 20, 'center').setColor(UI.dangerColor)
     this.sleepText = this.text(TUNING.width / 2, UI.dragonCenterY - 80, '', 20, 'center').setColor(UI.accentColor)
+    this.sleepText.setFontSize(30).setStroke('#ffffff', 5)
     this.setHudVisible(false)
+
+    this.muteGfx = this.add.graphics().setDepth(11)
+    const mz = this.add.zone(TUNING.width - 24, 66, 44, 36).setDepth(11).setInteractive({ useHandCursor: true })
+    mz.on('pointerup', () => {
+      unlock()
+      toggleMuted()
+      sfx.click()
+    })
 
     const kb = this.input.keyboard!
     const K = Phaser.Input.Keyboard.KeyCodes
@@ -63,6 +79,11 @@ export class GameScene extends Phaser.Scene {
       enter: kb.addKey(K.ENTER),
       space: kb.addKey(K.SPACE),
     }
+    kb.addKey(Phaser.Input.Keyboard.KeyCodes.M).on('down', () => {
+      unlock()
+      toggleMuted()
+      sfx.click()
+    })
     this.keys.enter.on('down', () => this.onConfirmKey())
     this.keys.space.on('down', () => this.onConfirmKey())
 
@@ -70,6 +91,7 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointerdown', this.onPointerDown, this)
     this.input.on('pointermove', this.onPointerMove, this)
     this.input.on('pointerup', this.onPointerEnd, this)
+    this.input.on('pointerup', unlock)
     this.input.on('pointerupoutside', this.onPointerEnd, this)
     this.input.on('gameout', this.releaseInput, this)
     document.addEventListener('visibilitychange', this.onVisibility)
@@ -87,11 +109,17 @@ export class GameScene extends Phaser.Scene {
   // ---------- 输入 ----------
 
   private onPointerDown(p: Phaser.Input.Pointer): void {
+    unlock() // 首次交互解锁音频 (静音时无操作)
+    if (this.inMuteButton(p)) return
     if (this.mode !== 'playing' || this.dragId !== null) return // 只跟随首个触点
     if (!p.wasTouch && !p.leftButtonDown()) return
     this.dragId = p.id
     this.dragLastX = p.x
     this.dragDx = 0
+  }
+
+  private inMuteButton(p: Phaser.Input.Pointer): boolean {
+    return p.x >= TUNING.width - 48 && p.y >= 48 && p.y <= 84
   }
 
   private onPointerMove(p: Phaser.Input.Pointer): void {
@@ -120,6 +148,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onConfirmKey(): void {
+    unlock()
     if (this.mode !== 'playing') this.startRound()
   }
 
@@ -151,14 +180,48 @@ export class GameScene extends Phaser.Scene {
     on('round:update', (s) => (this.view = s))
     on('drop:resolve', (e) => this.onResolve(e))
     on('round:end', (s) => this.onEnd(s))
+    on('fever:start', () => this.onFever())
+    this.skyPos = 0
+    this.feverAmt = 0
+    this.sleepAmt = 0
     this.round = round
     this.mode = 'playing'
     this.setHudVisible(true)
     round.start()
   }
 
+  private onFever(): void {
+    sfx.fever()
+    const wasFever = this.view.elapsedMs < this.view.feverUntilMs // view 仍是触发前的快照
+    if (wasFever) return // 刷新不重复弹窗
+    const t = this.text(TUNING.width / 2, 200, `狂热 ×${TUNING.feverMultiplier}!`, 56, 'center')
+      .setColor('#ff7a00')
+      .setStroke('#ffffff', 8)
+      .setDepth(9)
+      .setScale(0.4)
+    this.tweens.add({ targets: t, scale: 1.15, duration: 220, ease: 'Back.Out' })
+    this.tweens.add({ targets: t, alpha: 0, y: 160, delay: 650, duration: 400, onComplete: () => t.destroy() })
+  }
+
   private onResolve(e: Events['drop:resolve']): void {
     if (!e.caught) return
+    switch (e.kind) {
+      case 'milk':
+        sfx.milk(this.view.combo)
+        break
+      case 'gold':
+        sfx.gold()
+        break
+      case 'star':
+        sfx.star()
+        break
+      case 'pepper':
+        sfx.pepper()
+        break
+      case 'clock':
+        sfx.clock()
+        break
+    }
     const label: Record<Kind, string> = {
       milk: `+${e.points}`,
       gold: `+${e.points}`,
@@ -174,6 +237,7 @@ export class GameScene extends Phaser.Scene {
 
   private onEnd(s: State): void {
     this.mode = 'result'
+    sfx.end()
     this.releaseInput()
     // 每局只结算一次: round:end 只发一次
     const oldBest = readBest()
@@ -195,13 +259,25 @@ export class GameScene extends Phaser.Scene {
     const g = this.gfx
     const s = this.view
     g.clear()
-    drawBackground(g)
 
-    const fever = s.elapsedMs < s.feverUntilMs
-    const sleeping = s.sleepUntilMs > s.elapsedMs
+    const fever = s.elapsedMs < s.feverUntilMs && this.mode === 'playing'
+    const sleeping = s.sleepUntilMs > s.elapsedMs && this.mode === 'playing'
+    // 档位位置: 第 n 档起点前 2 秒开始平滑过渡; 表现量按真实帧间隔缓动
+    const dt = this.game.loop.delta / 1000
+    const approach = (cur: number, to: number, rate: number) =>
+      cur < to ? Math.min(to, cur + rate * dt) : Math.max(to, cur - rate * dt)
+    const stageNow = this.mode === 'menu' ? 0 : TUNING.stages.filter((st) => s.elapsedMs >= st.fromMs).length - 1
+    this.skyPos = approach(this.skyPos, stageNow, UI.skyBlendPerSec)
+    this.feverAmt = approach(this.feverAmt, fever ? 1 : 0, UI.feverBlendPerSec)
+    this.sleepAmt = approach(this.sleepAmt, sleeping ? 1 : 0, UI.sleepBlendPerSec)
+    drawBackground(g, { stage: this.skyPos, fever: this.feverAmt, tMs: this.time.now })
+
     const x = this.mode === 'playing' || this.mode === 'result' ? s.playerX : TUNING.width / 2
     if (this.mode !== 'menu') for (const d of s.drops) drawDrop(g, d)
-    drawDragon(g, x, fever && this.mode === 'playing', sleeping, this.time.now)
+    drawSleepDim(g, this.sleepAmt)
+    drawDragon(g, x, fever, sleeping, this.time.now)
+    drawFeverGlow(g, this.feverAmt, this.time.now)
+    this.drawMuteButton()
 
     if (this.mode === 'menu') return
     this.timeText.setText(`时间 ${Math.ceil(s.remainingMs / 1000)}`)
@@ -209,10 +285,36 @@ export class GameScene extends Phaser.Scene {
     this.comboText.setText(s.combo > 0 ? `连击 ${s.combo}` : '')
     this.feverText.setText(fever ? `狂热 ×${TUNING.feverMultiplier}  ${((s.feverUntilMs - s.elapsedMs) / 1000).toFixed(1)}s` : '')
     this.sleepText.setText(sleeping ? `Zzz ${((s.sleepUntilMs - s.elapsedMs) / 1000).toFixed(1)}s` : '')
-    this.sleepText.setX(x)
+    this.sleepText.setX(x).setAlpha(0.75 + 0.25 * Math.sin(this.time.now / 160))
     for (let i = 0; i < TUNING.hearts; i++) {
       drawHeart(g, TUNING.width - 24 - i * 28, 24, i < s.hearts)
     }
+  }
+
+  private drawMuteButton(): void {
+    const m = this.muteGfx
+    const cx = TUNING.width - 24
+    const cy = 66
+    m.clear()
+    m.fillStyle(0xffffff, 0.6)
+    m.fillCircle(cx, cy, 15)
+    m.fillStyle(0x5a4300, 1)
+    m.fillRect(cx - 8, cy - 3, 5, 6)
+    m.fillTriangle(cx - 3, cy - 3, cx + 3, cy - 8, cx + 3, cy + 8)
+    m.fillTriangle(cx - 3, cy + 3, cx - 3, cy - 3, cx + 3, cy + 8)
+    m.lineStyle(2.5, isMuted() ? 0xd62b2b : 0x5a4300, 1)
+    m.beginPath()
+    if (isMuted()) {
+      m.moveTo(cx + 6, cy - 5)
+      m.lineTo(cx + 13, cy + 5)
+      m.moveTo(cx + 13, cy - 5)
+      m.lineTo(cx + 6, cy + 5)
+    } else {
+      m.moveTo(cx + 7, cy - 4)
+      m.lineTo(cx + 9, cy)
+      m.lineTo(cx + 7, cy + 4)
+    }
+    m.strokePath()
   }
 
   private setHudVisible(v: boolean): void {
@@ -267,7 +369,10 @@ export class GameScene extends Phaser.Scene {
     paint(false)
     const t = this.text(x, y - 14, label, 26, 'center').setColor('#ffffff')
     const zone = this.add.zone(x, y, w, h).setInteractive({ useHandCursor: true })
-    zone.on('pointerdown', () => paint(true))
+    zone.on('pointerdown', () => {
+      paint(true)
+      sfx.click()
+    })
     zone.on('pointerout', () => paint(false))
     zone.on('pointerup', () => this.startRound()) // 抬起时开始, 避免同一次按下被当作拖动
     c.add([bg, t, zone])
