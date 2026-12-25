@@ -49,11 +49,12 @@ export function resolveDrop(
       break
     }
     case 'star':
-      next.remainingMs += tuning.starMs
+      next.remainingMs = Math.min(tuning.maxRemainingMs, state.remainingMs + tuning.starMs)
       break
     case 'pepper':
       next.hearts = Math.max(0, state.hearts - 1)
       next.combo = 0
+      next.feverUntilMs = 0 // 吃辣椒同时结束狂热
       if (next.hearts === 0) next.end = 'hearts'
       break
     case 'clock':

@@ -72,7 +72,7 @@ export function createRound(rng: () => number, tuning: Tuning = TUNING): Round {
         caught,
         points: state.score - before.score,
       })
-      if (state.feverUntilMs !== before.feverUntilMs) {
+      if (state.feverUntilMs > before.feverUntilMs) {
         emit('fever:start', { untilMs: state.feverUntilMs })
       }
       if (state.end !== null) return true // 心数归零: 跳过后续物品和生成

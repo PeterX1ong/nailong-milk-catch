@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { TUNING } from '../src/config/tuning'
 import { FrameGate } from '../src/game/frameGate'
 import { resolveDrop } from '../src/game/rules'
-import { pickKind, stageAt } from '../src/game/spawn'
+import { pickKind, spawnInterval, stageAt } from '../src/game/spawn'
 import type { Kind, State } from '../src/game/types'
 import { BEST_KEY, createBestStore } from '../src/storage/best'
 import { V, boot, drop, idle, rngOf, stateAt, tuned } from './helpers'
@@ -23,15 +23,15 @@ describe('1 计分', () => {
   })
 
   it('回合层: 事件顺序与快照', () => {
-    // 角色在 180; 0/1000/2000 ms 依次生成奶瓶/金瓶/星星, 3500/4500/5500 ms 到线
+    // 角色在 180; 0/900/1800 ms 依次生成奶瓶/金瓶/星星, 1750/2650/3550 ms 到线
     const g = boot(rngOf([drop('milk', V.x180), drop('gold', V.x180), drop('star', V.x180)]))
     expect(g.log.order).toEqual(['drop:spawn', 'round:update'])
-    g.run(5500)
+    g.run(3550)
     const s = g.state()
     expect(s.score).toBe(40)
     expect(s.combo).toBe(3)
-    expect(s.elapsedMs).toBe(5500)
-    expect(s.remainingMs).toBe(60000 - 5500 + 5000)
+    expect(s.elapsedMs).toBe(3550)
+    expect(s.remainingMs).toBe(60000 - 3550 + 5000)
     expect(g.log['drop:resolve'].map((e) => [e.kind, e.caught, e.points])).toEqual([
       ['milk', true, 10],
       ['gold', true, 30],
@@ -104,7 +104,7 @@ describe('5 伤害', () => {
   })
 
   it('最后一心: 辣椒与金瓶晚于它的帧内到线 → 只结算一次, 金瓶不计分', () => {
-    // 0/1000/2000 辣椒 (3500/4500/5500 到线), 3000 金瓶 (6500 到线); 一步推进 8000ms
+    // 0/900/1800 辣椒 (1750/2650/3550 到线), 2700 金瓶 (4450 到线); 一步推进 8000ms
     const g = boot(
       rngOf([
         drop('pepper', V.x180),
@@ -118,7 +118,7 @@ describe('5 伤害', () => {
     expect(s.end).toBe('hearts')
     expect(s.hearts).toBe(0)
     expect(s.score).toBe(0)
-    expect(s.elapsedMs).toBe(5500)
+    expect(s.elapsedMs).toBe(3550)
     expect(g.log['round:end']).toHaveLength(1)
     expect(g.log['drop:resolve']).toHaveLength(3)
     const spawnsAtEnd = g.log['drop:spawn'].length
@@ -153,25 +153,44 @@ describe('5 伤害', () => {
 })
 
 describe('6 生成', () => {
-  it('首件 u=0,v=0 → 奶瓶 x=20, 3500ms 到线, 第二件 1000ms 生成', () => {
+  it('首件 u=0,v=0 → 奶瓶 x=20, 1750ms (=560/320) 到线, 第二件 900ms 生成', () => {
     const g = boot(rngOf([[0, 0]]))
-    expect(g.log['drop:spawn']).toEqual([{ id: 1, kind: 'milk', x: 20, y: 0, speed: 160 }])
-    g.run(999)
+    expect(g.log['drop:spawn']).toEqual([{ id: 1, kind: 'milk', x: 20, y: 0, speed: 320 }])
+    g.run(899)
     expect(g.log['drop:spawn']).toHaveLength(1)
     g.run(1)
     expect(g.log['drop:spawn']).toHaveLength(2)
     expect(g.log['drop:spawn'][1].id).toBe(2)
-    g.run(2499) // 3499ms: 尚未到线
+    g.run(849) // 1749ms: 尚未到线
     expect(g.log['drop:resolve']).toHaveLength(0)
-    expect(g.state().drops[0].y).toBeCloseTo((160 * 3499) / 1000, 6)
-    g.run(1) // 3500ms: 刚好到线, 角色在 180 → 漏接
+    expect(g.state().drops[0].y).toBeCloseTo((320 * 1749) / 1000, 6)
+    g.run(1) // 1750ms: 刚好到线, 角色在 180 → 漏接
     expect(g.log['drop:resolve']).toEqual([{ id: 1, kind: 'milk', caught: false, points: 0 }])
+  })
+
+  it('狂热期间生成间隔 ×0.62', () => {
+    // 奶瓶 x=180 在 1750 接住; 连击 9 → 10 触发狂热需预置, 这里直接用规则层状态验证间隔系数
+    expect(TUNING.feverIntervalFactor).toBe(0.62)
+    expect(spawnInterval(TUNING.stages[0], true, TUNING.feverIntervalFactor)).toBeCloseTo(558, 9)
+    expect(spawnInterval(TUNING.stages[3], true, TUNING.feverIntervalFactor)).toBeCloseTo(353.4, 9)
+  })
+
+  it('回合层: 狂热中生成后下一次间隔 900×0.62=558', () => {
+    // 10 个奶瓶 x=180 依次到线 (900ms 间隔), 第 10 个 (id10, 8100 生成, 9850 到线) 触发狂热
+    const g = boot(rngOf(Array.from({ length: 30 }, () => drop('milk', V.x180))))
+    g.run(9850)
+    expect(g.state().combo).toBe(10)
+    expect(g.state().feverUntilMs).toBe(9850 + TUNING.feverMs)
+    const next = g.state().nextSpawnMs // 9000 生成的 id11 已排定 9900
+    expect(next).toBe(9900)
+    g.run(50) // 9900 生成, 狂热中 → 间隔 558
+    expect(g.state().nextSpawnMs).toBeCloseTo(9900 + 558, 9)
   })
 })
 
 describe('7 生成边界', () => {
-  it('u 依次为 0.6499/0.65/0.75/0.80/0.92/0.9999', () => {
-    const us = [0.6499, 0.65, 0.75, 0.8, 0.92, 0.9999]
+  it('u 依次为 0.6199/0.62/0.69/0.75/0.90/0.9999', () => {
+    const us = [0.6199, 0.62, 0.69, 0.75, 0.9, 0.9999]
     expect(us.map((u) => pickKind(u))).toEqual(['milk', 'gold', 'star', 'pepper', 'clock', 'clock'])
   })
 })
@@ -179,33 +198,34 @@ describe('7 生成边界', () => {
 describe('8 切档', () => {
   it('15000/30000/45000 前 1ms 与整点', () => {
     const f = (ms: number) => stageAt(ms).speed
-    expect([f(14999), f(15000)]).toEqual([160, 200])
-    expect([f(29999), f(30000)]).toEqual([200, 240])
-    expect([f(44999), f(45000)]).toEqual([240, 280])
-    expect(f(1e9)).toBe(280) // 第四档封顶
+    expect([f(14999), f(15000)]).toEqual([320, 380])
+    expect([f(29999), f(30000)]).toEqual([380, 450])
+    expect([f(44999), f(45000)]).toEqual([450, 520])
+    expect(f(1e9)).toBe(520) // 第四档封顶
   })
 
-  it('回合层: 14000 生成沿旧档, 15000 生成切入下一档, 下次为 15880; 旧物速度不变', () => {
+  it('回合层: 14400 生成沿旧档, 15300 生成切入下一档, 下次为 16090; 旧物速度不变', () => {
+    // 间隔 900: 生成于 0,900,...,14400 (id 17), 下一次 15300 才跨过 15000
     const g = boot(rngOf([]))
-    g.run(14000)
+    g.run(14400)
     const old = g.log['drop:spawn'].at(-1)!
-    expect(old).toMatchObject({ id: 15, speed: 160 })
-    expect(g.state().nextSpawnMs).toBe(15000)
-    g.run(999) // 14999
-    expect(g.log['drop:spawn']).toHaveLength(15)
-    g.run(1) // 15000
-    const first = g.log['drop:spawn'].at(-1)!
-    expect(first.speed).toBe(200)
-    expect(g.state().nextSpawnMs).toBe(15880)
-    g.run(879) // 15879
-    expect(g.log['drop:spawn']).toHaveLength(16)
-    g.run(1) // 15880
+    expect(old).toMatchObject({ id: 17, speed: 320 })
+    expect(g.state().nextSpawnMs).toBe(15300)
+    g.run(899) // 15299
     expect(g.log['drop:spawn']).toHaveLength(17)
-    // 旧物 (id 15, 14000 生成) 到 16000 时 y 仍按 160px/s
+    g.run(1) // 15300
+    const first = g.log['drop:spawn'].at(-1)!
+    expect(first.speed).toBe(380)
+    expect(g.state().nextSpawnMs).toBe(16090)
+    g.run(789) // 16089
+    expect(g.log['drop:spawn']).toHaveLength(18)
+    g.run(1) // 16090
+    expect(g.log['drop:spawn']).toHaveLength(19)
+    // 旧物 (id 17, 14400 生成) 到 15400 时 y 仍按 320px/s
     const g2 = boot(rngOf([]))
-    g2.run(16000)
-    const y = g2.state().drops.find((d) => d.id === 15)!.y
-    expect(y).toBeCloseTo(160 * 2, 6)
+    g2.run(15400)
+    const y = g2.state().drops.find((d) => d.id === 17)!.y
+    expect(y).toBeCloseTo(320, 6)
   })
 })
 
@@ -255,6 +275,13 @@ describe('10 计时边界 (星星 59999 / 60000)', () => {
     expect(g.state().elapsedMs).toBe(60000)
     expect(g.state().remainingMs).toBe(0)
     expect(g.log['drop:resolve']).toHaveLength(0)
+  })
+
+  it('星星加时封顶: 剩余时间不超过 75000 ms', () => {
+    const s = (ms: number) => stateAt({ remainingMs: ms })
+    expect(resolveDrop(s(60000), 'star', true).remainingMs).toBe(65000)
+    expect(resolveDrop(s(72000), 'star', true).remainingMs).toBe(75000)
+    expect(resolveDrop(s(75000), 'star', true).remainingMs).toBe(75000)
   })
 
   it('加时后仍为第四档', () => {
@@ -325,17 +352,35 @@ describe('11 睡眠与暂停', () => {
   })
 })
 
+describe('5b 辣椒结束狂热', () => {
+  it('吃辣椒: 清零连击并结束狂热; 漏辣椒无影响', () => {
+    const s0 = stateAt({ elapsedMs: 1000, feverUntilMs: 5000, combo: 12, maxCombo: 12 })
+    const hit = resolveDrop(s0, 'pepper', true)
+    expect(hit.feverUntilMs).toBe(0)
+    expect(hit.combo).toBe(0)
+    expect(hit.hearts).toBe(2)
+    // 狂热结束后瓶分恢复 ×1
+    expect(resolveDrop({ ...hit, elapsedMs: 1001 }, 'milk', true).score).toBe(10)
+    expect(resolveDrop(s0, 'pepper', false).feverUntilMs).toBe(5000)
+  })
+
+  it('金瓶 +2 连击跨阈值仍触发狂热 (9 → 11)', () => {
+    const s = resolveDrop(stateAt({ elapsedMs: 1000, combo: 9 }), 'gold', true)
+    expect(s.feverUntilMs).toBe(1000 + TUNING.feverMs)
+  })
+})
+
 describe('12 输入', () => {
-  it('拖到左右边界, 同时按方向键: 中心限制在 36 与 324', () => {
+  it('拖到左右边界, 同时按方向键: 中心限制在 40 与 320', () => {
     const g = boot(rngOf([]))
     g.run(100, { dragDx: -1000, axis: 1 }) // 拖动优先于键盘
-    expect(g.state().playerX).toBe(36)
+    expect(g.state().playerX).toBe(40)
     g.run(100, { dragDx: 5000, axis: -1 })
-    expect(g.state().playerX).toBe(324)
+    expect(g.state().playerX).toBe(320)
     g.run(100, { dragDx: null, axis: -1 })
-    expect(g.state().playerX).toBeCloseTo(324 - 42, 9)
+    expect(g.state().playerX).toBeCloseTo(320 - 42, 9)
     g.run(1000, { dragDx: null, axis: -1 })
-    expect(g.state().playerX).toBe(36)
+    expect(g.state().playerX).toBe(40)
   })
 
   it('键盘每秒 420px', () => {
@@ -344,25 +389,25 @@ describe('12 输入', () => {
     expect(g.state().playerX).toBeCloseTo(180 + 42, 9)
   })
 
-  it('横距 36 接住, 36.01 漏接', () => {
+  it('横距 40 接住, 40.01 漏接', () => {
     const hit = boot(rngOf([drop('milk', V.x180)]))
-    hit.run(1, { dragDx: -36, axis: 0 }) // 角色 144, 横距 36
-    hit.run(3499)
+    hit.run(1, { dragDx: -40, axis: 0 }) // 角色 140, 横距 40
+    hit.run(1749)
     expect(hit.log['drop:resolve'][0]).toMatchObject({ caught: true, points: 10 })
 
     const miss = boot(rngOf([drop('milk', V.x180)]))
-    miss.run(1, { dragDx: -36.01, axis: 0 }) // 角色 143.99, 横距 36.01
-    miss.run(3499)
+    miss.run(1, { dragDx: -40.01, axis: 0 }) // 角色 139.99, 横距 40.01
+    miss.run(1749)
     expect(miss.log['drop:resolve'][0]).toMatchObject({ caught: false, points: 0 })
   })
 
   it('命中时刻按帧内均匀移动插值角色位置', () => {
-    // 物品 x=260 在 3500 到线; 3000→4000 一帧向右拖 160: 3500 时角色在 260
-    const g = boot(rngOf([drop('milk', V.x260)]))
-    g.run(3000)
-    g.run(1000, { dragDx: 160, axis: 0 })
+    // 物品 x≈340 在 1750 到线; 1000→2000 一帧向右拖 400: 1750 时角色已到右边界 320 (横距 20 → 接住)
+    const g = boot(rngOf([drop('milk', V.x340)]))
+    g.run(1000)
+    g.run(1000, { dragDx: 400, axis: 0 })
     expect(g.log['drop:resolve'][0].caught).toBe(true)
-    expect(g.state().playerX).toBe(324) // 帧末 340 被限制到 324
+    expect(g.state().playerX).toBe(320) // 帧末 580 被限制到 320
   })
 })
 

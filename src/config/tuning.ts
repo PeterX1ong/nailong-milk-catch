@@ -13,6 +13,7 @@ export interface Tuning {
   readonly roundMs: number
   readonly hearts: number
   readonly starMs: number
+  readonly maxRemainingMs: number
   readonly sleepMs: number
   readonly comboStep: number
   readonly feverMs: number
@@ -31,27 +32,28 @@ export const TUNING: Tuning = Object.freeze({
   width: 360,
   height: 640,
   catchY: 560,
-  catchHalfWidth: 36,
+  catchHalfWidth: 40,
   spawnMargin: 20,
   keyboardSpeed: 420,
 
   roundMs: 60000,
   hearts: 3,
   starMs: 5000,
+  maxRemainingMs: 75000,
   sleepMs: 2000,
   comboStep: 10,
   feverMs: 5000,
   feverMultiplier: 2,
-  feverIntervalFactor: 0.75,
+  feverIntervalFactor: 0.62,
 
   drops: Object.freeze([
-    d('milk', 65, 10, 1),
-    d('gold', 10, 30, 2),
-    d('star', 5, 0, 0),
-    d('pepper', 12, 0, 0),
-    d('clock', 8, 0, 0),
+    d('milk', 62, 10, 1),
+    d('gold', 7, 30, 2),
+    d('star', 6, 0, 0),
+    d('pepper', 15, 0, 0),
+    d('clock', 10, 0, 0),
   ]),
-  stages: Object.freeze([s(0, 1000, 160), s(15, 880, 200), s(30, 760, 240), s(45, 640, 280)]),
+  stages: Object.freeze([s(0, 900, 320), s(15, 790, 380), s(30, 680, 450), s(45, 570, 520)]),
 })
 
 /** 纯表现层常量 (颜色/字号/动画), 不影响玩法数值 */
