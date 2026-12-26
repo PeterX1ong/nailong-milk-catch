@@ -14,11 +14,13 @@ function mix(c1: number, c2: number, k: number): number {
 }
 
 export type BgState = {
-  /** 连续档位位置 0..3, 小数部分为向下一档的过渡 */
+  /** 连续档位位置 0..6, 小数部分为向下一档的过渡 */
   stage: number
   /** 狂热混合 0..1 */
   fever: number
   tMs: number
+  /** 云累计漂移像素 (由场景按档位速度积分, 避免变速时跳动); 缺省按 tMs 匀速 */
+  cloudDrift?: number
 }
 
 const SKY_BANDS = 32
@@ -36,16 +38,27 @@ export function drawBackground(g: G, bg: BgState = { stage: 0, fever: 0, tMs: 0 
     g.fillStyle(mix(top, bot, i / (SKY_BANDS - 1)), 1)
     g.fillRect(0, i * h, TUNING.width, h + 1)
   }
+  // 星星点缀: 夜空档渐显, 轻微闪烁
+  const starA = Math.max(0, Math.min(1, bg.stage - UI.starsFromStage))
+  if (starA > 0.001) {
+    for (let i = 0; i < 24; i++) {
+      const sx = (i * 97 + 31) % TUNING.width
+      const sy = (i * 53 + 17) % (TUNING.catchY - 140)
+      const tw = 0.6 + 0.4 * Math.sin(bg.tMs / 400 + i * 1.7)
+      g.fillStyle(0xfff6c8, starA * tw)
+      g.fillCircle(sx, sy, i % 3 === 0 ? 2 : 1.3)
+    }
+  }
   // 云朵: 缓慢向右漂移并循环
   const span = TUNING.width + 160
-  const drift = (bg.tMs / 1000) * UI.cloudDriftPxPerSec
+  const drift = bg.cloudDrift ?? (bg.tMs / 1000) * UI.cloudDriftPxPerSec
   g.fillStyle(0xffffff, 0.55)
   for (const [x, y, r] of [[60, 120, 26], [96, 128, 20], [280, 220, 24], [250, 228, 18], [90, 380, 22]]) {
     const cx = ((((x + drift) % span) + span) % span) - 80
     g.fillCircle(cx, y, r)
   }
   // 山丘 (随天色略微变暗)
-  const dusk = Math.min(1, bg.stage / 3)
+  const dusk = Math.min(1, bg.stage / 3) // 第 4 档起山丘保持最暗
   g.fillStyle(mix(0x9ddc8a, 0x4f4a8a, dusk), 0.9)
   g.fillEllipse(70, TUNING.catchY + 14, 260, 110)
   g.fillStyle(mix(0x86cf7a, 0x433d7a, dusk), 0.9)

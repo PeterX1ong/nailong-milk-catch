@@ -172,7 +172,7 @@ describe('6 生成', () => {
     // 奶瓶 x=180 在 1750 接住; 连击 9 → 10 触发狂热需预置, 这里直接用规则层状态验证间隔系数
     expect(TUNING.feverIntervalFactor).toBe(0.5)
     expect(spawnInterval(TUNING.stages[0], true, TUNING.feverIntervalFactor)).toBeCloseTo(350, 9)
-    expect(spawnInterval(TUNING.stages[3], true, TUNING.feverIntervalFactor)).toBeCloseTo(220, 9)
+    expect(spawnInterval(TUNING.stages[3], true, TUNING.feverIntervalFactor)).toBeCloseTo(240, 9) // 440×0.5=220 被下限钳制
   })
 
   it('回合层: 狂热中生成后下一次间隔 700×0.5=350', () => {
@@ -201,7 +201,11 @@ describe('8 切档', () => {
     expect([f(14999), f(15000)]).toEqual([350, 420])
     expect([f(29999), f(30000)]).toEqual([420, 490])
     expect([f(44999), f(45000)]).toEqual([490, 570])
-    expect(f(1e9)).toBe(570) // 第四档封顶
+    expect([f(59999), f(60000)]).toEqual([570, 640])
+    expect([f(74999), f(75000)]).toEqual([640, 710])
+    expect([f(89999), f(90000)]).toEqual([710, 780])
+    expect(f(1e9)).toBe(780) // 第七档封顶, 90 秒后不再升档
+    expect(stageAt(1e9)).toEqual(TUNING.stages[6])
   })
 
   it('回合层: 14700 生成沿旧档, 15400 生成切入下一档, 下次为 16010; 旧物速度不变', () => {
@@ -284,8 +288,46 @@ describe('10 计时边界 (星星 59999 / 60000)', () => {
     expect(resolveDrop(s(75000), 'star', true).remainingMs).toBe(75000)
   })
 
-  it('加时后仍为第四档', () => {
-    expect(stageAt(62000)).toEqual(TUNING.stages[3])
+  it('加时后按已用时间继续升档: 62000 为第五档', () => {
+    expect(stageAt(62000)).toEqual(TUNING.stages[4])
+  })
+})
+
+describe('无尽递增与总时长上限', () => {
+  it('狂热 + 第七档: 320×0.5=160 被下限钳制为 240; 非狂热不受影响', () => {
+    const last = TUNING.stages[6]
+    expect(spawnInterval(last, true, TUNING.feverIntervalFactor, TUNING.minSpawnIntervalMs)).toBe(240)
+    expect(spawnInterval(last, false, TUNING.feverIntervalFactor, TUNING.minSpawnIntervalMs)).toBe(320)
+    expect(spawnInterval(TUNING.stages[5], true)).toBe(240) // 350×0.5=175 → 240
+    expect(spawnInterval(TUNING.stages[0], true)).toBe(350) // 未触及下限
+  })
+
+  it('星星连锁续命到接近上限, 仍在 150000ms 以 time 结算 (星星不能突破)', () => {
+    // 560px/s: 每 1000ms 生成一颗星星 (u=0.7), 1000ms 后到线; v=0.7 → x=244, 角色提前移到 244 全接住
+    const t = tuned({ stages: [{ fromMs: 0, intervalMs: 1000, speed: 560 }] })
+    const g = boot(() => 0.7, t)
+    g.run(500, { dragDx: 64, axis: 0 })
+    let sawNearCap = false
+    for (let i = 0; i < 400 && g.state().end === null; i++) {
+      g.run(500)
+      if (g.state().elapsedMs >= 149000 && g.state().end === null) sawNearCap = true
+    }
+    expect(sawNearCap).toBe(true) // 星星一直在续命, 直到硬上限才终止
+    expect(g.state().end).toBe('time')
+    expect(g.state().elapsedMs).toBe(150000)
+    expect(g.state().remainingMs).toBe(0)
+    expect(g.log['round:end']).toHaveLength(1)
+    const spawns = g.log['drop:spawn'].length
+    g.run(5000)
+    expect(g.log['drop:spawn']).toHaveLength(spawns)
+  })
+
+  it('星星在 149999 与 150000 命中: 均在 150000 结算', () => {
+    const t = tuned({ maxElapsedMs: 3000, roundMs: 2000, stages: [{ fromMs: 0, intervalMs: 1e9, speed: 560 }] })
+    const g = boot(rngOf([drop('star', V.x180)]), t) // 1000 命中 → 剩余 1000+5000=6000, 上限仍为 3000
+    g.run(10000)
+    expect(g.state().end).toBe('time')
+    expect(g.state().elapsedMs).toBe(3000)
   })
 })
 
@@ -480,7 +522,10 @@ describe('13 存档', () => {
 describe('tuning', () => {
   it('stages 升序且 TUNING 只读', () => {
     const froms = TUNING.stages.map((s) => s.fromMs)
-    expect(froms).toEqual([0, 15000, 30000, 45000])
+    expect(froms).toEqual([0, 15000, 30000, 45000, 60000, 75000, 90000])
+    expect(TUNING.stages.map((s) => [s.intervalMs, s.speed]).slice(4)).toEqual([[390, 640], [350, 710], [320, 780]])
+    expect(TUNING.minSpawnIntervalMs).toBe(240)
+    expect(TUNING.maxElapsedMs).toBe(150000)
     expect(Object.isFrozen(TUNING)).toBe(true)
     expect(idle.axis).toBe(0)
   })

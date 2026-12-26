@@ -14,6 +14,8 @@ export interface Tuning {
   readonly hearts: number
   readonly starMs: number
   readonly maxRemainingMs: number
+  readonly maxElapsedMs: number
+  readonly minSpawnIntervalMs: number
   readonly sleepMs: number
   readonly comboStep: number
   readonly feverMs: number
@@ -40,6 +42,8 @@ export const TUNING: Tuning = Object.freeze({
   hearts: 3,
   starMs: 5000,
   maxRemainingMs: 75000,
+  maxElapsedMs: 150000,
+  minSpawnIntervalMs: 240,
   sleepMs: 2000,
   comboStep: 10,
   feverMs: 5000,
@@ -53,17 +57,24 @@ export const TUNING: Tuning = Object.freeze({
     d('pepper', 17, 0, 0),
     d('clock', 11, 0, 0),
   ]),
-  stages: Object.freeze([s(0, 700, 350), s(15, 610, 420), s(30, 520, 490), s(45, 440, 570)]),
+  stages: Object.freeze([s(0, 700, 350), s(15, 610, 420), s(30, 520, 490), s(45, 440, 570),
+    s(60, 390, 640),
+    s(75, 350, 710),
+    s(90, 320, 780),
+  ]),
 })
 
 /** 纯表现层常量 (颜色/字号/动画), 不影响玩法数值 */
 export const UI = Object.freeze({
-  /** 按难度档位切换的天空渐变 [顶, 底]: 清晨蓝 → 正午亮蓝 → 黄昏橙粉 → 暮色紫蓝 */
+  /** 按难度档位切换的天空渐变 [顶, 底]: 清晨蓝 → 正午亮蓝 → 黄昏橙粉 → 暮色紫蓝 → 深紫暮色 → 夜空 → 夜空(云加速) */
   skyStages: [
     [0x9fd8ff, 0xe3f5ff],
     [0x3f9bf5, 0xa6dcff],
     [0xf2786a, 0xffcfae],
     [0x3d3585, 0x9a8fe0],
+    [0x24195c, 0x6a4fa8],
+    [0x0b1033, 0x2a2f6b],
+    [0x0b1033, 0x2a2f6b],
   ] as ReadonlyArray<readonly [number, number]>,
   /** 狂热暖色渐变 [顶, 底] 与混合强度 */
   feverSky: [0xff8a3c, 0xffe27a] as readonly [number, number],
@@ -73,6 +84,10 @@ export const UI = Object.freeze({
   sleepBlendPerSec: 5,
   sleepDim: 0.38,
   cloudDriftPxPerSec: 6,
+  /** 第 7 档 (封顶档) 云漂移倍率 */
+  cloudDriftFastFactor: 3,
+  /** 星星点缀: 档位位置从 starsFromStage 渐显, 到 starsFromStage+1 全显 */
+  starsFromStage: 4,
   creamColor: 0xfff3b0,
   dragonColor: 0xffd93d,
   dragonShade: 0xf4b400,
