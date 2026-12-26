@@ -5,15 +5,76 @@ import type { Drop } from '../game/types'
 
 type G = Phaser.GameObjects.Graphics
 
-export function drawBackground(g: G): void {
-  g.fillStyle(UI.skyColor, 1)
-  g.fillRect(0, 0, TUNING.width, TUNING.height)
+const lerp = (a: number, b: number, k: number): number => a + (b - a) * k
+function mix(c1: number, c2: number, k: number): number {
+  const r = lerp((c1 >> 16) & 255, (c2 >> 16) & 255, k)
+  const gr = lerp((c1 >> 8) & 255, (c2 >> 8) & 255, k)
+  const b = lerp(c1 & 255, c2 & 255, k)
+  return (Math.round(r) << 16) | (Math.round(gr) << 8) | Math.round(b)
+}
+
+export type BgState = {
+  /** 连续档位位置 0..3, 小数部分为向下一档的过渡 */
+  stage: number
+  /** 狂热混合 0..1 */
+  fever: number
+  tMs: number
+}
+
+const SKY_BANDS = 32
+
+/** 天空渐变 (分条近似) + 缓慢漂移的云 + 山丘 + 奶油地面, 全部代码绘制 */
+export function drawBackground(g: G, bg: BgState = { stage: 0, fever: 0, tMs: 0 }): void {
+  const sk = UI.skyStages
+  const lo = Math.max(0, Math.min(sk.length - 1, Math.floor(bg.stage)))
+  const hi = Math.min(sk.length - 1, lo + 1)
+  const k = Math.max(0, Math.min(1, bg.stage - lo))
+  const top = mix(mix(sk[lo][0], sk[hi][0], k), UI.feverSky[0], bg.fever * UI.feverSkyMix)
+  const bot = mix(mix(sk[lo][1], sk[hi][1], k), UI.feverSky[1], bg.fever * UI.feverSkyMix)
+  const h = TUNING.height / SKY_BANDS
+  for (let i = 0; i < SKY_BANDS; i++) {
+    g.fillStyle(mix(top, bot, i / (SKY_BANDS - 1)), 1)
+    g.fillRect(0, i * h, TUNING.width, h + 1)
+  }
+  // 云朵: 缓慢向右漂移并循环
+  const span = TUNING.width + 160
+  const drift = (bg.tMs / 1000) * UI.cloudDriftPxPerSec
   g.fillStyle(0xffffff, 0.55)
   for (const [x, y, r] of [[60, 120, 26], [96, 128, 20], [280, 220, 24], [250, 228, 18], [90, 380, 22]]) {
-    g.fillCircle(x, y, r)
+    const cx = ((((x + drift) % span) + span) % span) - 80
+    g.fillCircle(cx, y, r)
   }
+  // 山丘 (随天色略微变暗)
+  const dusk = Math.min(1, bg.stage / 3)
+  g.fillStyle(mix(0x9ddc8a, 0x4f4a8a, dusk), 0.9)
+  g.fillEllipse(70, TUNING.catchY + 14, 260, 110)
+  g.fillStyle(mix(0x86cf7a, 0x433d7a, dusk), 0.9)
+  g.fillEllipse(290, TUNING.catchY + 20, 280, 90)
   g.fillStyle(UI.creamColor, 1)
   g.fillRoundedRect(-20, TUNING.catchY + 12, TUNING.width + 40, TUNING.height, 24)
+}
+
+/** 睡眠变暗 (在掉落物之后、角色之前绘制, 角色保持明亮) */
+export function drawSleepDim(g: G, amount: number): void {
+  if (amount <= 0.001) return
+  g.fillStyle(0x0a1030, UI.sleepDim * amount)
+  g.fillRect(0, 0, TUNING.width, TUNING.height)
+}
+
+/** 狂热屏幕边缘脉冲光晕 */
+export function drawFeverGlow(g: G, amount: number, tMs: number): void {
+  if (amount <= 0.001) return
+  const pulse = 0.6 + 0.4 * Math.sin(tMs / 140)
+  const w = TUNING.width
+  const hh = TUNING.height
+  for (let i = 0; i < 6; i++) {
+    const t = 8 + i * 9
+    g.fillStyle(0xffb020, (0.16 - i * 0.022) * pulse * amount)
+    g.fillRect(0, 0, w, t / 2 + 4)
+    g.fillRect(0, hh - t / 2 - 4, w, t / 2 + 4)
+    g.fillRect(0, 0, t / 2 + 4, hh)
+    g.fillRect(w - t / 2 - 4, 0, t / 2 + 4, hh)
+  }
 }
 
 export function drawHeart(g: G, x: number, y: number, full: boolean): void {
