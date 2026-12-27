@@ -1,0 +1,170 @@
+// 原生 Canvas 2D 版角色/掉落物/背景绘制 (移植自 src/scenes/draw.ts, 视觉一致, 无外部素材)
+import { TUNING, UI } from '../../src/config/tuning'
+import type { Drop } from '../../src/game/types'
+import { type Gfx, mix } from './gfx'
+
+export type BgState = { stage: number; fever: number; tMs: number; cloudDrift: number }
+
+const SKY_BANDS = 32
+
+export function drawBackground(g: Gfx, bg: BgState): void {
+  const sk = UI.skyStages
+  const lo = Math.max(0, Math.min(sk.length - 1, Math.floor(bg.stage)))
+  const hi = Math.min(sk.length - 1, lo + 1)
+  const k = Math.max(0, Math.min(1, bg.stage - lo))
+  const top = mix(mix(sk[lo][0], sk[hi][0], k), UI.feverSky[0], bg.fever * UI.feverSkyMix)
+  const bot = mix(mix(sk[lo][1], sk[hi][1], k), UI.feverSky[1], bg.fever * UI.feverSkyMix)
+  const h = TUNING.height / SKY_BANDS
+  for (let i = 0; i < SKY_BANDS; i++) {
+    g.fillStyle(mix(top, bot, i / (SKY_BANDS - 1)), 1)
+    g.fillRect(0, i * h, TUNING.width, h + 1)
+  }
+  const starA = Math.max(0, Math.min(1, bg.stage - UI.starsFromStage))
+  if (starA > 0.001) {
+    for (let i = 0; i < 24; i++) {
+      const sx = (i * 97 + 31) % TUNING.width
+      const sy = (i * 53 + 17) % (TUNING.catchY - 140)
+      const tw = 0.6 + 0.4 * Math.sin(bg.tMs / 400 + i * 1.7)
+      g.fillStyle(0xfff6c8, starA * tw)
+      g.fillCircle(sx, sy, i % 3 === 0 ? 2 : 1.3)
+    }
+  }
+  const span = TUNING.width + 160
+  g.fillStyle(0xffffff, 0.55)
+  for (const [x, y, r] of [[60, 120, 26], [96, 128, 20], [280, 220, 24], [250, 228, 18], [90, 380, 22]]) {
+    const cx = ((((x + bg.cloudDrift) % span) + span) % span) - 80
+    g.fillCircle(cx, y, r)
+  }
+  const dusk = Math.min(1, bg.stage / 3)
+  g.fillStyle(mix(0x9ddc8a, 0x4f4a8a, dusk), 0.9)
+  g.fillEllipse(70, TUNING.catchY + 14, 260, 110)
+  g.fillStyle(mix(0x86cf7a, 0x433d7a, dusk), 0.9)
+  g.fillEllipse(290, TUNING.catchY + 20, 280, 90)
+  g.fillStyle(UI.creamColor, 1)
+  g.fillRoundedRect(-20, TUNING.catchY + 12, TUNING.width + 40, TUNING.height, 24)
+}
+
+export function drawSleepDim(g: Gfx, amount: number): void {
+  if (amount <= 0.001) return
+  g.fillStyle(0x0a1030, UI.sleepDim * amount)
+  g.fillRect(0, 0, TUNING.width, TUNING.height)
+}
+
+export function drawFeverGlow(g: Gfx, amount: number, tMs: number): void {
+  if (amount <= 0.001) return
+  const pulse = 0.6 + 0.4 * Math.sin(tMs / 140)
+  const w = TUNING.width
+  const hh = TUNING.height
+  for (let i = 0; i < 6; i++) {
+    const t = 8 + i * 9
+    g.fillStyle(0xffb020, (0.16 - i * 0.022) * pulse * amount)
+    g.fillRect(0, 0, w, t / 2 + 4)
+    g.fillRect(0, hh - t / 2 - 4, w, t / 2 + 4)
+    g.fillRect(0, 0, t / 2 + 4, hh)
+    g.fillRect(w - t / 2 - 4, 0, t / 2 + 4, hh)
+  }
+}
+
+export function drawHeart(g: Gfx, x: number, y: number, full: boolean): void {
+  g.fillStyle(full ? 0xff5a6a : 0xffffff, full ? 1 : 0.45)
+  g.fillCircle(x - 5, y - 3, 6)
+  g.fillCircle(x + 5, y - 3, 6)
+  g.fillTriangle(x - 10.5, y, x + 10.5, y, x, y + 12)
+}
+
+export function drawDragon(g: Gfx, x: number, fever: boolean, sleeping: boolean, tMs: number): void {
+  const cy = UI.dragonCenterY
+  if (fever) {
+    const pulse = 1 + 0.08 * Math.sin(tMs / 90)
+    g.fillStyle(0xfff27a, 0.22)
+    g.fillCircle(x, cy, 62 * pulse)
+    g.fillStyle(0xfff27a, 0.3)
+    g.fillCircle(x, cy, 48 * pulse)
+  }
+  g.fillStyle(UI.dragonShade, 1)
+  g.fillTriangle(x + 26, cy + 14, x + 48, cy + 4, x + 34, cy + 30)
+  g.fillStyle(UI.dragonColor, 1)
+  g.fillCircle(x, cy, 34)
+  g.fillStyle(0xfff3b0, 1)
+  g.fillEllipse(x, cy + 12, 40, 26)
+  g.fillStyle(UI.dragonShade, 1)
+  g.fillTriangle(x - 16, cy - 28, x - 8, cy - 28, x - 13, cy - 42)
+  g.fillTriangle(x + 8, cy - 28, x + 16, cy - 28, x + 13, cy - 42)
+  g.lineStyle(3, 0x5a4300, 1)
+  if (sleeping) {
+    g.strokeLines([[x - 17, cy - 6, x - 7, cy - 6], [x + 7, cy - 6, x + 17, cy - 6]])
+  } else {
+    g.fillStyle(0x3a2a00, 1)
+    g.fillCircle(x - 12, cy - 6, 4)
+    g.fillCircle(x + 12, cy - 6, 4)
+    g.fillStyle(0xffffff, 1)
+    g.fillCircle(x - 11, cy - 7, 1.3)
+    g.fillCircle(x + 13, cy - 7, 1.3)
+  }
+  g.fillStyle(0xff9c9c, 0.7)
+  g.fillCircle(x - 22, cy + 3, 5)
+  g.fillCircle(x + 22, cy + 3, 5)
+  if (sleeping) {
+    g.strokeLines([[x - 6, cy + 6, x + 6, cy + 6]])
+  } else {
+    g.fillStyle(0x8a3b1d, 1)
+    g.fillEllipse(x, cy + 6, 16, 12)
+  }
+}
+
+export function drawDrop(g: Gfx, d: Drop): void {
+  const { x, y } = d
+  switch (d.kind) {
+    case 'milk':
+    case 'gold': {
+      const gold = d.kind === 'gold'
+      g.fillStyle(gold ? 0xffc400 : 0xffffff, 1)
+      g.fillRoundedRect(x - 10, y - 8, 20, 28, 6)
+      g.fillStyle(gold ? 0xfff0a0 : 0xdff1ff, 1)
+      g.fillRect(x - 7, y - 1, 14, 14)
+      g.fillStyle(gold ? 0xe09a00 : 0xff9cb5, 1)
+      g.fillRoundedRect(x - 8, y - 14, 16, 7, 3)
+      g.fillEllipse(x, y - 17, 8, 9)
+      if (gold) {
+        g.lineStyle(2, 0xfff6c0, 1)
+        g.strokeRoundedRect(x - 10, y - 8, 20, 28, 6)
+      }
+      break
+    }
+    case 'star': {
+      const pts: Array<[number, number]> = []
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? 19 : 8
+        const a = -Math.PI / 2 + (i * Math.PI) / 5
+        pts.push([x + r * Math.cos(a), y + r * Math.sin(a)])
+      }
+      g.fillStyle(0xffe14a, 1)
+      g.polygon(pts)
+      g.ctx.fill()
+      g.lineStyle(2, 0xe09a00, 1)
+      g.ctx.stroke()
+      break
+    }
+    case 'pepper': {
+      g.fillStyle(0xe02424, 1)
+      g.fillEllipse(x, y + 3, 16, 32)
+      g.fillStyle(0xff6b5a, 0.8)
+      g.fillEllipse(x - 3, y, 4, 18)
+      g.fillStyle(0x2e9e3a, 1)
+      g.fillRoundedRect(x - 5, y - 17, 10, 7, 3)
+      break
+    }
+    case 'clock': {
+      g.fillStyle(0xff7a7a, 1)
+      g.fillCircle(x - 12, y - 14, 6)
+      g.fillCircle(x + 12, y - 14, 6)
+      g.fillStyle(0x4aa3ff, 1)
+      g.fillCircle(x, y, 19)
+      g.fillStyle(0xffffff, 1)
+      g.fillCircle(x, y, 15)
+      g.lineStyle(2.5, 0x2b4a7a, 1)
+      g.strokeLines([[x, y, x, y - 10], [x, y, x + 7, y + 3]])
+      break
+    }
+  }
+}
