@@ -1,0 +1,14 @@
+{
+  "description": "小黄龙接奶瓶 - 微信小游戏技术验证",
+  "appid": "touristappid",
+  "projectname": "nailong-milk-catch-minigame",
+  "compileType": "game",
+  "libVersion": "latest",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "postcss": false,
+    "minified": false
+  },
+  "condition": {}
+}
