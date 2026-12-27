@@ -2,6 +2,8 @@ import Phaser from 'phaser'
 import { TUNING, UI } from '../config/tuning'
 import { FrameGate } from '../game/frameGate'
 import { createRound } from '../game/round'
+import { type Rank, rankForScore, rankIndexForScore, rankProgress, RANKS } from '../game/rank'
+import { drawRankBadge } from '../game/rankBadge'
 import { createInitialState } from '../game/rules'
 import type { Events, Input, Kind, Round, State } from '../game/types'
 import { readBest, saveBest } from '../storage/best'
@@ -26,6 +28,12 @@ export class GameScene extends Phaser.Scene {
   private comboText!: Txt
   private feverText!: Txt
   private sleepText!: Txt
+  private rankText!: Txt
+  private rankDiffText!: Txt
+  private promoText!: Txt
+  private promoGfx!: Phaser.GameObjects.Graphics
+  private rankIdx = 0
+  private promo: { idx: number; born: number } | null = null
   private overlay: Phaser.GameObjects.Container | null = null
   private muteGfx!: Phaser.GameObjects.Graphics
 
@@ -62,6 +70,10 @@ export class GameScene extends Phaser.Scene {
     this.sleepText = this.text(TUNING.width / 2, UI.dragonCenterY - 80, '', 20, 'center').setColor(UI.accentColor)
     this.sleepText.setFontSize(30).setStroke('#ffffff', 5)
     this.stageText = this.text(16, 40, '', 16, 'left')
+    this.rankText = this.text(44, 62, '', 13, 'left')
+    this.rankDiffText = this.text(44, 88, '', 11, 'left')
+    this.promoGfx = this.add.graphics().setDepth(9)
+    this.promoText = this.text(TUNING.width / 2, 250, '', 44, 'center').setDepth(9).setStroke('#ffffff', 7).setVisible(false)
     this.setHudVisible(false)
 
     this.muteGfx = this.add.graphics().setDepth(11)
@@ -180,7 +192,10 @@ export class GameScene extends Phaser.Scene {
 
     const round = createRound(Math.random)
     const on = <K extends keyof Events>(n: K, fn: (p: Events[K]) => void) => this.unsubs.push(round.on(n, fn))
-    on('round:update', (s) => (this.view = s))
+    on('round:update', (s) => {
+      this.view = s
+      this.checkPromotion(s.score)
+    })
     on('drop:resolve', (e) => this.onResolve(e))
     on('round:end', (s) => this.onEnd(s))
     on('fever:start', () => this.onFever())
@@ -188,10 +203,21 @@ export class GameScene extends Phaser.Scene {
     this.cloudDrift = 0
     this.feverAmt = 0
     this.sleepAmt = 0
+    this.rankIdx = 0
+    this.promo = null
     this.round = round
     this.mode = 'playing'
     this.setHudVisible(true)
     round.start()
+  }
+
+  private checkPromotion(score: number): void {
+    const idx = rankIndexForScore(score)
+    if (idx <= this.rankIdx) return
+    this.rankIdx = idx // 一次跨多段只弹最终段位
+    this.promo = { idx, born: this.time.now }
+    if (RANKS[idx].grand) sfx.promoteGrand()
+    else sfx.promote()
   }
 
   private onFever(): void {
@@ -246,7 +272,7 @@ export class GameScene extends Phaser.Scene {
     // 每局只结算一次: round:end 只发一次
     const oldBest = readBest()
     const best = saveBest(s.score)
-    this.showResult(s, best, s.score > oldBest)
+    this.showResult(s, best, s.score > oldBest, oldBest)
   }
 
   update(_time: number, delta: number): void {
@@ -285,6 +311,7 @@ export class GameScene extends Phaser.Scene {
     drawDragon(g, x, fever, sleeping, this.time.now)
     drawFeverGlow(g, this.feverAmt, this.time.now)
     this.drawMuteButton()
+    this.renderPromo()
 
     if (this.mode === 'menu') return
     this.timeText.setText(`时间 ${Math.ceil(Math.min(s.remainingMs, TUNING.maxElapsedMs - s.elapsedMs) / 1000)}`)
@@ -297,6 +324,50 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < TUNING.hearts; i++) {
       drawHeart(g, TUNING.width - 24 - i * 28, 24, i < s.hearts)
     }
+    if (this.mode === 'playing') this.renderRankHud(g, s.score)
+  }
+
+  /** HUD: 小徽章 + 段位名 + 段内进度条 + 距下一段分差 */
+  private renderRankHud(g: Phaser.GameObjects.Graphics, score: number): void {
+    const p = rankProgress(score)
+    drawRankBadge(g, p.rank, 24, 84, 11, this.time.now)
+    this.rankText.setText(p.rank.name).setColor(p.rank.css)
+    g.fillStyle(0xffffff, 0.55)
+    g.fillRoundedRect(44, 80, 64, 6, 3)
+    g.fillStyle(p.rank.color, 1)
+    if (p.ratio > 0) g.fillRoundedRect(44, 80, Math.max(6, 64 * p.ratio), 6, 3)
+    this.rankDiffText.setText(p.next ? `差${p.remaining}分` : '已封顶')
+  }
+
+  /** 跨段弹窗: 徽章放大 + 文案淡出; 王者/奶瓶之神更大更久 */
+  private renderPromo(): void {
+    const pg = this.promoGfx
+    pg.clear()
+    const pr = this.promo
+    const rank = pr ? RANKS[pr.idx] : null
+    const dur = rank?.grand ? 2600 : 1500
+    const a = pr ? this.time.now - pr.born : 0
+    if (!pr || !rank || a >= dur || this.mode !== 'playing') {
+      this.promoText.setVisible(false)
+      if (pr && (a >= dur || this.mode !== 'playing')) this.promo = null
+      return
+    }
+    const pop = Math.min(1, a / 260)
+    const k = 0.4 + 0.6 * (1 - (1 - pop) ** 3) * (rank.grand ? 1.35 : 1)
+    const fade = a < dur - 400 ? 1 : (dur - a) / 400
+    if (rank.grand) {
+      pg.fillStyle(rank.id === 'god' ? 0xffd23f : 0xe63946, 0.18 * fade)
+      pg.fillRect(0, 0, TUNING.width, TUNING.height)
+    }
+    drawRankBadge(pg, rank, TUNING.width / 2, 190, 44 * k, this.time.now, fade)
+    this.promoText
+      .setText(`晋升${rank.name}!`)
+      .setColor(rank.css)
+      .setFontSize(rank.grand ? 52 : 40)
+      .setScale(k)
+      .setAlpha(fade)
+      .setY(250)
+      .setVisible(true)
   }
 
   private drawMuteButton(): void {
@@ -326,7 +397,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setHudVisible(v: boolean): void {
-    for (const t of [this.timeText, this.stageText, this.scoreText, this.comboText, this.feverText, this.sleepText]) t.setVisible(v)
+    for (const t of [this.timeText, this.stageText, this.scoreText, this.comboText, this.feverText, this.sleepText, this.rankText, this.rankDiffText]) t.setVisible(v)
   }
 
   // ---------- 界面 ----------
@@ -390,26 +461,44 @@ export class GameScene extends Phaser.Scene {
     this.mode = 'menu'
     this.setHudVisible(false)
     this.view = createInitialState()
+    const best = readBest()
     const c = this.panel()
     c.add([
       this.text(TUNING.width / 2, 156, '奶龙接奶瓶', 38, 'center'),
       this.text(TUNING.width / 2, 224, '拖动接奶瓶，避开辣椒和闹钟', 18, 'center'),
-      this.text(TUNING.width / 2, 262, `历史最佳  ${readBest()}`, 22, 'center').setColor(UI.accentColor),
-      this.text(TUNING.width / 2, 296, '电脑可用 ← → 键移动', 14, 'center'),
+      this.text(TUNING.width / 2, 262, `历史最佳  ${best}`, 22, 'center').setColor(UI.accentColor),
+      this.text(TUNING.width / 2, 340, '电脑可用 ← → 键移动', 14, 'center'),
     ])
+    if (best > 0) {
+      const rank = rankForScore(best)
+      c.add([this.badgeGfx(rank, TUNING.width / 2 - 56, 306, 15), this.text(TUNING.width / 2 - 34, 295, `${rank.name}段位`, 18, 'left').setColor(rank.css).setStroke('#6b5a2a', 2)])
+    }
     this.button(c, 380, '开始')
   }
 
-  private showResult(s: State, best: number, isNew: boolean): void {
+  private badgeGfx(rank: Rank, x: number, y: number, r: number): Phaser.GameObjects.Graphics {
+    const bg = this.add.graphics()
+    drawRankBadge(bg, rank, x, y, r, 0)
+    return bg
+  }
+
+  private showResult(s: State, best: number, isNew: boolean, oldBest: number): void {
     const c = this.panel()
     const reason = s.end === 'time' ? '时间到！' : '心用完了'
+    const p = rankProgress(s.score)
+    const newRank = p.index > rankIndexForScore(oldBest)
+    const cx = TUNING.width / 2
     c.add([
-      this.text(TUNING.width / 2, 150, reason, 32, 'center'),
-      this.text(TUNING.width / 2, 204, `本局得分  ${s.score}`, 26, 'center'),
-      this.text(TUNING.width / 2, 244, `最高连击  ${s.maxCombo}`, 20, 'center'),
-      this.text(TUNING.width / 2, 278, `历史最佳  ${best}`, 20, 'center').setColor(UI.accentColor),
+      this.text(cx, 142, reason, 26, 'center'),
+      this.badgeGfx(p.rank, cx - 78, 206, 26),
+      this.text(cx - 42, 174, p.rank.name, 28, 'left').setColor(p.rank.css).setStroke('#6b5a2a', 3),
+      this.text(cx - 42, 210, `本局得分  ${s.score}`, 20, 'left'),
+      this.text(cx, 252, p.next ? `距${p.next.name}还差 ${p.remaining} 分` : p.rank.hidden ? '登峰造极 · 奶瓶之神!' : '已达最高段位', 16, 'center').setColor(p.rank.id === 'silver' ? '#7a8594' : UI.textColor),
+      this.text(cx, 278, `最高连击  ${s.maxCombo}`, 18, 'center'),
+      this.text(cx, 304, `历史最佳  ${best}`, 18, 'center').setColor(UI.accentColor),
     ])
-    if (isNew) c.add(this.text(TUNING.width / 2, 314, '新纪录！', 24, 'center').setColor(UI.dangerColor))
+    if (newRank) c.add(this.text(cx, 330, `新纪录！首次达成${p.rank.name}`, 20, 'center').setColor(UI.dangerColor))
+    else if (isNew) c.add(this.text(cx, 330, '新纪录！', 22, 'center').setColor(UI.dangerColor))
     this.button(c, 392, '再来一局')
   }
 }

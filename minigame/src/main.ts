@@ -2,6 +2,8 @@
 import { TUNING, UI } from '../../src/config/tuning'
 import { FrameGate } from '../../src/game/frameGate'
 import { createRound } from '../../src/game/round'
+import { type Rank, rankForScore, rankIndexForScore, rankProgress, RANKS } from '../../src/game/rank'
+import { drawRankBadge } from '../../src/game/rankBadge'
 import { createInitialState } from '../../src/game/rules'
 import type { Events, Input, Kind, Round, State } from '../../src/game/types'
 import { isMuted, resumeAudio, sfx, toggleMuted, unlock } from './audio'
@@ -42,7 +44,9 @@ let cloudDrift = 0
 let feverAmt = 0
 let sleepAmt = 0
 let shakeUntil = 0
-let lastResult: { score: number; maxCombo: number; end: State['end']; best: number; isNew: boolean } | null = null
+let lastResult: { score: number; maxCombo: number; end: State['end']; best: number; isNew: boolean; newRank: boolean } | null = null
+let rankIdx = 0
+let promo: { idx: number; born: number } | null = null
 
 type Popup = { text: string; size: number; color: string; stroke: boolean; x: number; y0: number; y1: number; born: number; dur: number }
 let popups: Popup[] = []
@@ -161,7 +165,10 @@ function startRound(): void {
   popups = []
   const r = createRound(Math.random)
   const on = <K extends keyof Events>(n: K, fn: (p: Events[K]) => void) => unsubs.push(r.on(n, fn))
-  on('round:update', (s) => (view = s))
+  on('round:update', (s) => {
+    view = s
+    checkPromotion(s.score)
+  })
   on('drop:resolve', onResolve)
   on('round:end', onEnd)
   on('fever:start', onFever)
@@ -169,9 +176,20 @@ function startRound(): void {
   cloudDrift = 0
   feverAmt = 0
   sleepAmt = 0
+  rankIdx = 0
+  promo = null
   round = r
   mode = 'playing'
   r.start()
+}
+
+function checkPromotion(score: number): void {
+  const idx = rankIndexForScore(score)
+  if (idx <= rankIdx) return
+  rankIdx = idx // 一次跨多段只弹最终段位
+  promo = { idx, born: now() }
+  if (RANKS[idx].grand) sfx.promoteGrand()
+  else sfx.promote()
 }
 
 function onFever(): void {
@@ -197,7 +215,7 @@ function onEnd(s: State): void {
   releaseInput()
   const oldBest = readBest()
   const best = saveBest(s.score)
-  lastResult = { score: s.score, maxCombo: s.maxCombo, end: s.end, best, isNew: s.score > oldBest }
+  lastResult = { score: s.score, maxCombo: s.maxCombo, end: s.end, best, isNew: s.score > oldBest, newRank: rankIndexForScore(s.score) > rankIndexForScore(oldBest) }
 }
 
 // ---------- 生命周期 ----------
@@ -270,7 +288,13 @@ function drawMenu(): void {
   const cx = TUNING.width / 2
   text('小黄龙接奶瓶', cx, 156, 38)
   text('拖动接奶瓶，避开辣椒和闹钟', cx, 224, 18)
-  text(`历史最佳  ${readBest()}`, cx, 262, 22, { color: UI.accentColor })
+  const best = readBest()
+  text(`历史最佳  ${best}`, cx, 262, 22, { color: UI.accentColor })
+  if (best > 0) {
+    const rank = rankForScore(best)
+    drawRankBadge(g, rank, cx - 56, 306, 15, now())
+    text(`${rank.name}段位`, cx - 34, 295, 18, { align: 'left', color: rank.css, stroke: '#6b5a2a' })
+  }
   button(MENU_BTN_Y, BTN_W, BTN_H, '开始', 26, 0x3d8ee8)
   button(SHARE_Y, SHARE_W, SHARE_H, '分享', 16, 0x6bb3f0)
 }
@@ -280,11 +304,17 @@ function drawResult(): void {
   if (!r) return
   drawPanel()
   const cx = TUNING.width / 2
-  text(r.end === 'time' ? '时间到！' : '心用完了', cx, 150, 32)
-  text(`本局得分  ${r.score}`, cx, 204, 26)
-  text(`最高连击  ${r.maxCombo}`, cx, 244, 20)
-  text(`历史最佳  ${r.best}`, cx, 278, 20, { color: UI.accentColor })
-  if (r.isNew) text('新纪录！', cx, 314, 24, { color: UI.dangerColor })
+  const p = rankProgress(r.score)
+  text(r.end === 'time' ? '时间到！' : '心用完了', cx, 142, 26)
+  drawRankBadge(g, p.rank, cx - 78, 206, 26, now())
+  text(p.rank.name, cx - 42, 174, 28, { align: 'left', color: p.rank.css, stroke: '#6b5a2a' })
+  text(`本局得分  ${r.score}`, cx - 42, 210, 20, { align: 'left' })
+  const tip = p.next ? `距${p.next.name}还差 ${p.remaining} 分` : p.rank.hidden ? '登峰造极 · 奶瓶之神!' : '已达最高段位'
+  text(tip, cx, 252, 16, { color: p.rank.id === 'silver' ? '#7a8594' : UI.textColor })
+  text(`最高连击  ${r.maxCombo}`, cx, 278, 18)
+  text(`历史最佳  ${r.best}`, cx, 304, 18, { color: UI.accentColor })
+  if (r.newRank) text(`新纪录！首次达成${p.rank.name}`, cx, 330, 20, { color: UI.dangerColor })
+  else if (r.isNew) text('新纪录！', cx, 330, 22, { color: UI.dangerColor })
   button(RESULT_BTN_Y, BTN_W, BTN_H, '再来一局', 26, 0x3d8ee8)
   button(SHARE_Y, SHARE_W, SHARE_H, '分享', 16, 0x6bb3f0)
 }
@@ -304,9 +334,45 @@ function drawHud(s: State, fever: boolean, sleeping: boolean, stageNow: number, 
     })
   }
   for (let i = 0; i < TUNING.hearts; i++) drawHeart(g, TUNING.width - 24 - i * 28, 24, i < s.hearts)
+  if (mode === 'playing') drawRankHud(s.score, t)
+}
+
+// HUD: 小徽章 + 段位名 + 段内进度条 + 距下一段分差
+function drawRankHud(score: number, t: number): void {
+  const p = rankProgress(score)
+  drawRankBadge(g, p.rank, 24, 84, 11, t)
+  text(p.rank.name, 44, 62, 13, { align: 'left', color: p.rank.css })
+  g.fillStyle(0xffffff, 0.55)
+  g.fillRoundedRect(44, 80, 64, 6, 3)
+  g.fillStyle(p.rank.color, 1)
+  if (p.ratio > 0) g.fillRoundedRect(44, 80, Math.max(6, 64 * p.ratio), 6, 3)
+  text(p.next ? `差${p.remaining}分` : '已封顶', 44, 88, 11, { align: 'left' })
+}
+
+// 跨段弹窗: 徽章放大 + 文案淡出; 王者/奶瓶之神更大更久
+function drawPromo(t: number): void {
+  if (!promo) return
+  const rank: Rank = RANKS[promo.idx]
+  const dur = rank.grand ? 2600 : 1500
+  const a = t - promo.born
+  if (a >= dur || mode !== 'playing') {
+    promo = null
+    return
+  }
+  const pop = Math.min(1, a / 260)
+  const k = 0.4 + 0.6 * (1 - (1 - pop) ** 3) * (rank.grand ? 1.35 : 1)
+  const fade = a < dur - 400 ? 1 : (dur - a) / 400
+  if (rank.grand) {
+    g.fillStyle(rank.id === 'god' ? 0xffd23f : 0xe63946, 0.18 * fade)
+    g.fillRect(0, 0, TUNING.width, TUNING.height)
+  }
+  drawRankBadge(g, rank, TUNING.width / 2, 190, 44 * k, t, fade)
+  const size = (rank.grand ? 52 : 40) * k
+  text(`晋升${rank.name}!`, TUNING.width / 2, 250 - size / 2, size, { color: rank.css, stroke: '#ffffff', alpha: fade })
 }
 
 function drawOverlays(t: number): void {
+  drawPromo(t)
   popups = popups.filter((p) => t - p.born < p.dur)
   for (const p of popups) {
     const k = (t - p.born) / p.dur

@@ -40,6 +40,16 @@ export function createSfx(tone: Tone) {
       const seq: Array<[number, number]> = [[0, 0], [0, 0.12], [5, 0.24], [9, 0.4]]
       for (const [n, at] of seq) tone(semis(392, n), at === 0.4 ? 0.4 : 0.14, { wave: 'sawtooth', vol: 0.07, at })
     },
+    /** 晋升: 上行三连音 */
+    promote(): void {
+      ;[0, 4, 7].forEach((n, i) => tone(semis(523, n), 0.16, { wave: 'triangle', at: i * 0.09 }))
+      tone(semis(523, 12), 0.3, { wave: 'triangle', at: 0.3 })
+    },
+    /** 晋升王者/奶瓶之神: 更隆重的号角 + 铃声 */
+    promoteGrand(): void {
+      ;[0, 4, 7, 12, 16].forEach((n, i) => tone(semis(392, n), 0.2, { wave: 'sawtooth', vol: 0.07, at: i * 0.1 }))
+      ;[12, 16, 19, 24].forEach((n, i) => tone(semis(784, n - 12), 0.5, { wave: 'sine', vol: 0.08, at: 0.55 + i * 0.07 }))
+    },
     /** 结算: 结束音 */
     end(): void {
       ;[0, -4, -7].forEach((n, i) => tone(semis(523, n), 0.28, { wave: 'triangle', at: i * 0.16 }))
