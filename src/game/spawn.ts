@@ -25,11 +25,12 @@ export function spawnX(v: number, t: { width: number; spawnMargin: number } = TU
   return t.spawnMargin + (t.width - 2 * t.spawnMargin) * v
 }
 
-/** 下一次生成间隔: 狂热期间 ×feverIntervalFactor */
+/** 下一次生成间隔: max(档位间隔 × (狂热 ? 系数 : 1), 下限) */
 export function spawnInterval(
   stage: Stage,
   fever: boolean,
   factor: number = TUNING.feverIntervalFactor,
+  minMs: number = TUNING.minSpawnIntervalMs,
 ): number {
-  return fever ? stage.intervalMs * factor : stage.intervalMs
+  return Math.max(fever ? stage.intervalMs * factor : stage.intervalMs, minMs)
 }

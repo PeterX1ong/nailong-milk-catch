@@ -47,7 +47,7 @@ export function createRound(rng: () => number, tuning: Tuning = TUNING): Round {
     live.push({ drop, t0: t })
     // 按生成时的档位与狂热状态排定下一次; 已预约的生成不因切档/狂热重排
     const fever = t < state.feverUntilMs
-    state.nextSpawnMs = t + spawnInterval(stage, fever, tuning.feverIntervalFactor)
+    state.nextSpawnMs = t + spawnInterval(stage, fever, tuning.feverIntervalFactor, tuning.minSpawnIntervalMs)
     emit('drop:spawn', { ...drop })
   }
 
@@ -57,6 +57,8 @@ export function createRound(rng: () => number, tuning: Tuning = TUNING): Round {
     state.playerX = Math.min(maxX, Math.max(minX, state.playerX + velocity * dt))
     state.elapsedMs = t
     state.remainingMs = Math.max(0, tEnd - t)
+    // 总时长硬上限: 星星续命也不能超过 maxElapsedMs
+    if (t >= tuning.maxElapsedMs) state.remainingMs = 0
   }
 
   function resolveDue(t: number): boolean {
@@ -106,7 +108,7 @@ export function createRound(rng: () => number, tuning: Tuning = TUNING): Round {
       const velocity = move / dtMs
 
       for (;;) {
-        const tEnd = state.elapsedMs + state.remainingMs
+        const tEnd = Math.min(state.elapsedMs + state.remainingMs, tuning.maxElapsedMs)
         const sleeping = state.sleepUntilMs > state.elapsedMs
         let tNext = Math.min(target, tEnd, state.nextSpawnMs)
         for (const l of live) tNext = Math.min(tNext, crossMs(l))
@@ -115,7 +117,7 @@ export function createRound(rng: () => number, tuning: Tuning = TUNING): Round {
         // 睡眠期间移动 (拖动与键盘) 无效, 位移被丢弃, 醒后无跳移
         advanceTo(tNext, sleeping ? 0 : velocity)
 
-        // 1. 剩余时间归零先结算为 time, 星星无法救场
+        // 1. 剩余时间归零或达到总时长上限先结算为 time, 星星无法救场
         if (tNext >= tEnd) {
           state.end = 'time'
           break

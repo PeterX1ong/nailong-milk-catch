@@ -31,6 +31,8 @@ export class GameScene extends Phaser.Scene {
 
   // 表现层平滑量 (不进入逻辑层)
   private skyPos = 0
+  private cloudDrift = 0
+  private stageText!: Txt
   private feverAmt = 0
   private sleepAmt = 0
 
@@ -59,6 +61,7 @@ export class GameScene extends Phaser.Scene {
     this.feverText = this.text(TUNING.width / 2, 76, '', 20, 'center').setColor(UI.dangerColor)
     this.sleepText = this.text(TUNING.width / 2, UI.dragonCenterY - 80, '', 20, 'center').setColor(UI.accentColor)
     this.sleepText.setFontSize(30).setStroke('#ffffff', 5)
+    this.stageText = this.text(16, 40, '', 16, 'left')
     this.setHudVisible(false)
 
     this.muteGfx = this.add.graphics().setDepth(11)
@@ -182,6 +185,7 @@ export class GameScene extends Phaser.Scene {
     on('round:end', (s) => this.onEnd(s))
     on('fever:start', () => this.onFever())
     this.skyPos = 0
+    this.cloudDrift = 0
     this.feverAmt = 0
     this.sleepAmt = 0
     this.round = round
@@ -270,7 +274,10 @@ export class GameScene extends Phaser.Scene {
     this.skyPos = approach(this.skyPos, stageNow, UI.skyBlendPerSec)
     this.feverAmt = approach(this.feverAmt, fever ? 1 : 0, UI.feverBlendPerSec)
     this.sleepAmt = approach(this.sleepAmt, sleeping ? 1 : 0, UI.sleepBlendPerSec)
-    drawBackground(g, { stage: this.skyPos, fever: this.feverAmt, tMs: this.time.now })
+    // 云漂移: 越过封顶档前按 0→1 平滑加速到 cloudDriftFastFactor 倍
+    const fast = Math.max(0, Math.min(1, this.skyPos - (TUNING.stages.length - 2)))
+    this.cloudDrift += dt * UI.cloudDriftPxPerSec * (1 + (UI.cloudDriftFastFactor - 1) * fast)
+    drawBackground(g, { stage: this.skyPos, fever: this.feverAmt, tMs: this.time.now, cloudDrift: this.cloudDrift })
 
     const x = this.mode === 'playing' || this.mode === 'result' ? s.playerX : TUNING.width / 2
     if (this.mode !== 'menu') for (const d of s.drops) drawDrop(g, d)
@@ -280,7 +287,8 @@ export class GameScene extends Phaser.Scene {
     this.drawMuteButton()
 
     if (this.mode === 'menu') return
-    this.timeText.setText(`时间 ${Math.ceil(s.remainingMs / 1000)}`)
+    this.timeText.setText(`时间 ${Math.ceil(Math.min(s.remainingMs, TUNING.maxElapsedMs - s.elapsedMs) / 1000)}`)
+    this.stageText.setText(`第${stageNow + 1}档${stageNow === TUNING.stages.length - 1 ? ' MAX' : ''}`)
     this.scoreText.setText(`${s.score}`)
     this.comboText.setText(s.combo > 0 ? `连击 ${s.combo}` : '')
     this.feverText.setText(fever ? `狂热 ×${TUNING.feverMultiplier}  ${((s.feverUntilMs - s.elapsedMs) / 1000).toFixed(1)}s` : '')
@@ -318,7 +326,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setHudVisible(v: boolean): void {
-    for (const t of [this.timeText, this.scoreText, this.comboText, this.feverText, this.sleepText]) t.setVisible(v)
+    for (const t of [this.timeText, this.stageText, this.scoreText, this.comboText, this.feverText, this.sleepText]) t.setVisible(v)
   }
 
   // ---------- 界面 ----------
