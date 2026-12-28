@@ -81,34 +81,71 @@ export function drawDragon(g: Gfx, x: number, fever: boolean, sleeping: boolean,
     g.fillStyle(0xfff27a, 0.3)
     g.fillCircle(x, cy, 48 * pulse)
   }
+  // 原创小黄龙 (头身一体圆润): 亮黄圆身 + 奶油大肚皮 + 绿大眼 + 张口笑 + 粉肉垫棕爪 + 小尾巴;
+  // 头顶小绿叶芽是本作角色的原创识别点。无角/背鳍/翅膀。
+  const CLAW = 0x8a5a2b
+  const PAD = 0xff9fb8
+  // 小尾巴 (身后, 略深一点的黄)
   g.fillStyle(UI.dragonShade, 1)
-  g.fillTriangle(x + 26, cy + 14, x + 48, cy + 4, x + 34, cy + 30)
-  g.fillStyle(UI.dragonColor, 1)
-  g.fillCircle(x, cy, 34)
-  g.fillStyle(0xfff3b0, 1)
-  g.fillEllipse(x, cy + 12, 40, 26)
-  g.fillStyle(UI.dragonShade, 1)
-  g.fillTriangle(x - 16, cy - 28, x - 8, cy - 28, x - 13, cy - 42)
-  g.fillTriangle(x + 8, cy - 28, x + 16, cy - 28, x + 13, cy - 42)
-  g.lineStyle(3, 0x5a4300, 1)
-  if (sleeping) {
-    g.strokeLines([[x - 17, cy - 6, x - 7, cy - 6], [x + 7, cy - 6, x + 17, cy - 6]])
-  } else {
-    g.fillStyle(0x3a2a00, 1)
-    g.fillCircle(x - 12, cy - 6, 4)
-    g.fillCircle(x + 12, cy - 6, 4)
-    g.fillStyle(0xffffff, 1)
-    g.fillCircle(x - 11, cy - 7, 1.3)
-    g.fillCircle(x + 13, cy - 7, 1.3)
+  g.fillEllipse(x + 36, cy + 20, 22, 14)
+  g.fillCircle(x + 46, cy + 15, 6)
+  // 脚: 黄色圆脚 + 三枚棕色小爪
+  for (const s of [-1, 1]) {
+    g.fillStyle(UI.dragonColor, 1)
+    g.fillEllipse(x + s * 16, cy + 31, 24, 13)
+    g.fillStyle(CLAW, 1)
+    for (const o of [-6, 0, 6]) g.fillCircle(x + s * 16 + o, cy + 36, 2.2)
   }
-  g.fillStyle(0xff9c9c, 0.7)
-  g.fillCircle(x - 22, cy + 3, 5)
-  g.fillCircle(x + 22, cy + 3, 5)
+  // 圆身 (头身一体, 宽 ≈ 接取宽 72)
+  g.fillStyle(UI.dragonColor, 1)
+  g.fillEllipse(x, cy, 72, 68)
+  // 奶油大椭圆肚皮
+  g.fillStyle(0xfff3b0, 1)
+  g.fillEllipse(x, cy + 15, 44, 32)
+  // 短小手臂: 黄臂 + 粉肉垫 + 棕爪
+  for (const s of [-1, 1]) {
+    g.fillStyle(UI.dragonColor, 1)
+    g.fillCircle(x + s * 35, cy + 8, 8)
+    g.fillStyle(PAD, 1)
+    g.fillCircle(x + s * 36, cy + 9, 4.5)
+    g.fillStyle(CLAW, 1)
+    for (const o of [-4, 0, 4]) g.fillCircle(x + s * 41, cy + 9 + o, 2)
+  }
+  // 头顶小绿叶芽 (原创区分)
+  g.fillStyle(0x3f9b3f, 1)
+  g.fillRect(x - 1.5, cy - 42, 3, 10)
+  g.fillStyle(0x66cc55, 1)
+  g.fillEllipse(x - 7, cy - 44, 14, 7)
+  g.fillEllipse(x + 7, cy - 47, 14, 7)
+  // 眼睛: 大圆绿眼 + 黑瞳孔 + 白高光 (睡眠闭眼)
   if (sleeping) {
-    g.strokeLines([[x - 6, cy + 6, x + 6, cy + 6]])
+    g.lineStyle(3, 0x5a4300, 1)
+      g.strokeLines([[x - 20, cy - 8, x - 7, cy - 8], [x + 7, cy - 8, x + 20, cy - 8]])
   } else {
-    g.fillStyle(0x8a3b1d, 1)
-    g.fillEllipse(x, cy + 6, 16, 12)
+    for (const s of [-1, 1]) {
+      g.fillStyle(0x4cc04a, 1)
+      g.fillCircle(x + s * 14, cy - 8, 9)
+      g.fillStyle(0x111111, 1)
+      g.fillCircle(x + s * 14, cy - 7, 5)
+      g.fillStyle(0xffffff, 1)
+      g.fillCircle(x + s * 14 - 2, cy - 10, 2.2)
+      g.fillCircle(x + s * 14 + 2, cy - 5, 1)
+    }
+  }
+  g.fillStyle(0xff9c9c, 0.6)
+  g.fillCircle(x - 27, cy + 4, 5)
+  g.fillCircle(x + 27, cy + 4, 5)
+  // 嘴: 睡眠闭嘴, 否则张开的笑口 (深色口腔 + 上排白牙 + 小舌头)
+  if (sleeping) {
+    g.lineStyle(3, 0x5a4300, 1)
+      g.strokeLines([[x - 6, cy + 5, x + 6, cy + 5]])
+  } else {
+    g.fillStyle(0x6b1f1a, 1)
+    g.fillEllipse(x, cy + 8, 24, 16)
+    g.fillStyle(0xff8a8a, 1)
+    g.fillEllipse(x, cy + 13, 12, 6)
+    g.fillStyle(0xffffff, 1)
+    g.fillRoundedRect(x - 8, cy + 1, 16, 4, 2)
   }
 }
 
