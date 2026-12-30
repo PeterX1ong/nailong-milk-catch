@@ -11,7 +11,7 @@ import { drawBackground, drawDragon, drawDrop, drawFeverGlow, drawHeart, drawSle
 import { css, Gfx } from './gfx'
 import { readBest, saveBest } from './storage'
 
-const SHARE_TITLE = '小黄龙接奶瓶' // 占位名; 正式上架名待所有者确认
+const SHARE_TITLE = '小黄龙接奶瓶' // 正式名称
 const MAX_FRAME_MS = 100 // 单帧最长推进, 防卡顿后的大步长
 
 type Mode = 'menu' | 'playing' | 'result'

@@ -464,7 +464,7 @@ export class GameScene extends Phaser.Scene {
     const best = readBest()
     const c = this.panel()
     c.add([
-      this.text(TUNING.width / 2, 156, '奶龙接奶瓶', 38, 'center'),
+      this.text(TUNING.width / 2, 156, '小黄龙接奶瓶', 38, 'center'),
       this.text(TUNING.width / 2, 224, '拖动接奶瓶，避开辣椒和闹钟', 18, 'center'),
       this.text(TUNING.width / 2, 262, `历史最佳  ${best}`, 22, 'center').setColor(UI.accentColor),
       this.text(TUNING.width / 2, 340, '电脑可用 ← → 键移动', 14, 'center'),
