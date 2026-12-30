@@ -8,7 +8,7 @@ import { createInitialState } from '../game/rules'
 import type { Events, Input, Kind, Round, State } from '../game/types'
 import { readBest, saveBest } from '../storage/best'
 import { drawBackground, drawDragon, drawDrop, drawFeverGlow, drawHeart, drawSleepDim } from './draw'
-import { isMuted, sfx, toggleMuted, unlock } from './sfx'
+import { bgm, isMuted, sfx, toggleMuted, unlock } from './sfx'
 
 type Mode = 'menu' | 'playing' | 'result'
 type Txt = Phaser.GameObjects.Text
@@ -116,6 +116,7 @@ export class GameScene extends Phaser.Scene {
       this.detachRound()
       document.removeEventListener('visibilitychange', this.onVisibility)
       window.removeEventListener('blur', this.releaseInput)
+      bgm.pause()
     })
 
     this.showMenu()
@@ -155,10 +156,12 @@ export class GameScene extends Phaser.Scene {
   private onVisibility = (): void => {
     if (document.hidden) {
       this.gate.hide()
+      bgm.pause()
       this.releaseInput()
       this.input.keyboard?.resetKeys()
     } else {
       this.gate.show()
+      bgm.resume()
     }
   }
 
@@ -207,6 +210,7 @@ export class GameScene extends Phaser.Scene {
     this.promo = null
     this.round = round
     this.mode = 'playing'
+    bgm.setMood('play')
     this.setHudVisible(true)
     round.start()
   }
@@ -267,6 +271,8 @@ export class GameScene extends Phaser.Scene {
 
   private onEnd(s: State): void {
     this.mode = 'result'
+    bgm.setMood('result')
+    bgm.setFever(false)
     sfx.end()
     this.releaseInput()
     // 每局只结算一次: round:end 只发一次
@@ -298,6 +304,7 @@ export class GameScene extends Phaser.Scene {
       cur < to ? Math.min(to, cur + rate * dt) : Math.max(to, cur - rate * dt)
     const stageNow = this.mode === 'menu' ? 0 : TUNING.stages.filter((st) => s.elapsedMs >= st.fromMs).length - 1
     this.skyPos = approach(this.skyPos, stageNow, UI.skyBlendPerSec)
+    bgm.setFever(fever)
     this.feverAmt = approach(this.feverAmt, fever ? 1 : 0, UI.feverBlendPerSec)
     this.sleepAmt = approach(this.sleepAmt, sleeping ? 1 : 0, UI.sleepBlendPerSec)
     // 云漂移: 越过封顶档前按 0→1 平滑加速到 cloudDriftFastFactor 倍
@@ -459,6 +466,8 @@ export class GameScene extends Phaser.Scene {
 
   private showMenu(): void {
     this.mode = 'menu'
+    bgm.setMood('menu')
+    bgm.setFever(false)
     this.setHudVisible(false)
     this.view = createInitialState()
     const best = readBest()
