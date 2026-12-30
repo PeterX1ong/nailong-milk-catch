@@ -6,7 +6,7 @@ import { type Rank, rankForScore, rankIndexForScore, rankProgress, RANKS } from 
 import { drawRankBadge } from '../../src/game/rankBadge'
 import { createInitialState } from '../../src/game/rules'
 import type { Events, Input, Kind, Round, State } from '../../src/game/types'
-import { isMuted, resumeAudio, sfx, toggleMuted, unlock } from './audio'
+import { bgm, isMuted, pauseAudio, resumeAudio, sfx, toggleMuted, unlock } from './audio'
 import { drawBackground, drawDragon, drawDrop, drawFeverGlow, drawHeart, drawSleepDim } from './draw'
 import { css, Gfx } from './gfx'
 import { readBest, saveBest } from './storage'
@@ -180,6 +180,7 @@ function startRound(): void {
   promo = null
   round = r
   mode = 'playing'
+  bgm.setMood('play')
   r.start()
 }
 
@@ -211,6 +212,8 @@ function onResolve(e: Events['drop:resolve']): void {
 
 function onEnd(s: State): void {
   mode = 'result'
+  bgm.setMood('result')
+  bgm.setFever(false)
   sfx.end()
   releaseInput()
   const oldBest = readBest()
@@ -222,6 +225,7 @@ function onEnd(s: State): void {
 
 wx.onHide(() => {
   gate.hide()
+  pauseAudio()
   releaseInput()
   tap = null
 })
@@ -398,6 +402,7 @@ function render(dt: number, t: number): void {
   const sleeping = s.sleepUntilMs > s.elapsedMs && playing
   const stageNow = mode === 'menu' ? 0 : TUNING.stages.filter((st) => s.elapsedMs >= st.fromMs).length - 1
   skyPos = approach(skyPos, stageNow, UI.skyBlendPerSec, dt)
+  bgm.setFever(fever)
   feverAmt = approach(feverAmt, fever ? 1 : 0, UI.feverBlendPerSec, dt)
   sleepAmt = approach(sleepAmt, sleeping ? 1 : 0, UI.sleepBlendPerSec, dt)
   const fast = Math.max(0, Math.min(1, skyPos - (TUNING.stages.length - 2)))
