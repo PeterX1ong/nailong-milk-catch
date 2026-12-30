@@ -15,17 +15,20 @@ npm run build:minigame   # typecheck + 打包 -> minigame/game.js (单文件, �
 
 1. 安装[微信开发者工具](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)。
 2. 「导入项目」, 目录选本仓库的 `minigame/` (不是仓库根目录), 类型选「小游戏」。
-3. AppID 先用默认的 `touristappid` (游客模式, 可预览, 不能真机调试/上传)。
+3. AppID 已配置为 `wx453a9c1d71ffecff` (见 `project.config.json`), 导入时选「使用项目配置的 AppID」, 需用该小游戏的开发者/管理员微信登录。
 4. 点「编译」即可预览; 修改源码后重新 `npm run build:minigame`, 再点编译。
 
-## 替换 AppID
+## AppID
 
-编辑 `minigame/project.config.json` 的 `"appid"` 字段, 把 `touristappid` 换成所有者在
-微信公众平台注册的小游戏 AppID。需要所有者操作; 此处不要提交真实密钥 (AppID 本身不是密钥, 但归属所有者)。
+`minigame/project.config.json` 已配置真实 AppID `wx453a9c1d71ffecff` (游戏名《小黄龙接奶瓶》, 简称「小黄龙」)。AppID 不是密钥, 可入库; **不要把 AppSecret 写入仓库**。
 
-## 真机预览
+## 真机预览与上传
 
-换成真实 AppID 后, 开发者工具点「预览」扫码, 或「真机调试」。(尚未验证, 见下方。)
+1. `npm run build:minigame` 生成 `minigame/game.js`。
+2. 开发者工具导入 `minigame/` 并编译。
+3. 预览: 点工具栏「预览」, 用开发者微信扫码, 在手机上试玩 (「真机调试」同理)。
+4. 上传: 点「上传」, 填版本号与备注。
+5. 到[微信公众平台](https://mp.weixin.qq.com)「版本管理」, 将开发版本「提交审核」, 通过后发布。
 
 ## 架构
 
@@ -38,15 +41,15 @@ npm run build:minigame   # typecheck + 打包 -> minigame/game.js (单文件, �
 | 输入 | `wx.onTouchStart/Move/End/Cancel`, 只跟首个触点, 拖动 1:1 (按等比缩放换算回逻辑坐标) |
 | 生命周期 | `wx.onHide/onShow` -> 复用 `FrameGate` 暂停并跳过恢复首帧 |
 | 屏幕适配 | 逻辑坐标固定 360x640, 等比缩放居中 (letterbox), 画布按 `pixelRatio` (上限 3) 放大 |
-| 分享 | `wx.showShareMenu` + `wx.onShareAppMessage` + 菜单/结算页「分享」按钮调用 `wx.shareAppMessage`, 标题占位《小黄龙接奶瓶》 |
+| 分享 | `wx.showShareMenu` + `wx.onShareAppMessage` + 菜单/结算页「分享」按钮调用 `wx.shareAppMessage`, 标题《小黄龙接奶瓶》 |
 
 改 `src/config/tuning.ts` 后重新构建, 两端数值一致。`tests/minigame.test.ts` 会构建产物并校验其中的 TUNING 与源文件一致, 并在 mock `wx` 下跑完整局。
 
 ## 已知限制 / 未验证项
 
-- 未在真机、未过审核 (需所有者 AppID 后验证)。当前只在 Node mock `wx` 与 typecheck 下验证, **尚未在开发者工具里实际运行过**。
+- 未在真机、未过审核 (AppID 已配置, 待所有者真机预览与提交审核)。当前只在 Node mock `wx` 与 typecheck 下验证, **尚未在开发者工具里实际运行过**。
 - 没有键盘输入 (小游戏仅触摸)。
 - 字体使用系统字体, 不同机型字形略有差异。
 - `wx.createWebAudioContext` 的 `exponentialRampToValueAtTime` 在个别旧基础库行为未验证; 音频失败会被吞掉, 不影响玩法。
 - 单帧最长推进 100ms (卡顿保护), 网页版由 Phaser 主循环自行平滑。
-- 分享为占位; 正式名称/分享图待所有者确认。
+- 分享图尚未配置 (使用默认截图); 名称已定为《小黄龙接奶瓶》。
